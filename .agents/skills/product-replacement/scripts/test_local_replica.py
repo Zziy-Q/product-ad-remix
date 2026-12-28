@@ -56,9 +56,11 @@ class LocalReplica(unittest.TestCase):
         selected = t.prepare('A','two','chatcut-ugc')
         snapshot = p.read_json(selected)
         self.assertEqual(snapshot['video_skill']['original_name'],'UGC Product Ad Recreation')
+        current_heading = proof.heading(snapshot)
         for key in ('original_name','package_name'):
             del snapshot['video_skill'][key]
         proof.check_catalog(snapshot)
+        self.assertEqual(current_heading, proof.heading(snapshot), '旧画布依赖固定的送审标题复原原稿')
         snapshot['video_skill']['version']='different'
         with self.assertRaises(ValueError):
             proof.check_catalog(snapshot)

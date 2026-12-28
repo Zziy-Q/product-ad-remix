@@ -62,8 +62,9 @@ def display_name(skill):
 
 
 def heading(selection):
+    # 旧版画布逐字核对标题。市场原名和包名保存在技能快照里。
     choice = selection["choice"]
-    return (f"广告 {choice['ad_id']} · 尝试 {choice['attempt_id']} · {display_name(selection['video_skill'])}\n"
+    return (f"广告 {choice['ad_id']} · 尝试 {choice['attempt_id']} · {selection['video_skill']['label']}\n"
             "仅确认视频分析技能，生成须另行确认。")
 
 
