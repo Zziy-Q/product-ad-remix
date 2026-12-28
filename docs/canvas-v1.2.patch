@@ -1,0 +1,31 @@
+--- a/视频工具链/无限画布送审/reviews.py
++++ b/视频工具链/无限画布送审/reviews.py
+@@ -144,4 +144,14 @@
+         save_snapshot(tmp,key)
+         return
++    if not manifest['rehearsal'] and hasattr(review_proof,'prior_attempt'):
++        source=checked_source(r,manifest['project'])
++        previous=review_proof.prior_attempt(source)
++        if previous:
++            prior=entry['attempts'].get(previous)
++            check(prior and entry.get('current')==prior and info(prior)['status']=='completed',
++                  '请先收妥上一段原始回片，再送审本段')
++            prior_source=checked_source(read(prior)['replacement'],manifest['project'])
++            check(prior_source['draft']['original_sha256']==source['draft']['original_sha256'],
++                  '前后两段必须来自同一份已确认原稿')
+     shared=shared_images(r)
+     updates=dict(shared)
+@@ -253,4 +263,6 @@
+         if not rehearsal and not data.get('archive'):
+             review_proof.validate(source_manifest,replacement,notes,parts,mode)
++            if hasattr(review_proof,'check_settings'):
++                review_proof.check_settings(source_manifest,params)
+     channel=provider(mode,params)
+     usd=params['model']==comfy_edit.MODEL
+@@ -400,4 +412,6 @@
+                 if status=='ready':
+                     review_proof.check_catalog(source)
++                    if hasattr(review_proof,'check_settings'):
++                        review_proof.check_settings(source,m['params'])
+         except ValueError as error:
+             if status=='ready':

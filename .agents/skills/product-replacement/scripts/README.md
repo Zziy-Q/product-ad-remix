@@ -13,7 +13,7 @@ python3 -B production.py verify 项目目录 batch1
 
 ## 记录本次技能选择
 
-执行[第三步的选择规则](../SKILL.md#3-视频分析技能选择)。用户明确选择后，助手把选择写入本次计划的 `choice` 对象。使用 `project.json` 中的 `project_id` 和本次导出的 `batch_id`、`ad_id`、`attempt_id`。运行 `python3 -B production.py skills` 查看原名和来源。将 `workflow` 设为 `chatcut-ugc`（UGC Product Ad Recreation）、`workbench`（爆款复刻工作台）或 `local-replica`（本地-爆款复刻），将 `confirmed` 设为布尔值 `true`。不得根据推荐或上一单自行填写。
+执行[第三步的选择规则](../SKILL.md#3-视频分析技能选择)。用户明确选择后，助手把选择写入本次计划的 `choice` 对象。使用 `project.json` 中的 `project_id` 和本次导出的 `batch_id`、`ad_id`、`attempt_id`。运行 `python3 -B production.py skills` 查看原名和来源。将 `workflow` 设为 `chatcut-ugc`（UGC Product Ad Recreation）、`workbench`（爆款复刻工作台）、`local-replica`（本地-爆款复刻）、`shop-video-remake`（跨境口播与字幕改编）或 `seedance-storyboard-replication`（分段故事板复刻），将 `confirmed` 设为布尔值 `true`。不得根据推荐或上一单自行填写。
 
 **正式制作。** 先核对用户答复，程序不能代读聊天或证明外部工具确实运行。选择计划包含 `choice`。ChatCut 和工作台路线在 `videos` 中把编辑源视频排第一。本地路线只填写 `analysis_video` 原片编号，并按[本地完整流程](../references/local-replica.md)制稿。使用下列命令时，商品图及页面已准备完毕，示例广告为 A，尝试号为 01。正式计划省略 `rehearsal` 或设为布尔值 `false`。
 
@@ -25,7 +25,9 @@ python3 -B production.py select 项目目录 batch1 --ad-id A --attempt-id 01 --
 
 **本地路线。** `local_replica.py` 自动做后续收件和导出，保留本批 `local-replica/广告/尝试` 目录中的原稿、制稿记录与计划。分析原片只用于核对，不进入请求附件。
 
-**其他路线收件。** 只运行选中的工具取得原稿与逐镜方案，保留实际工作记录。将选择命令返回的 `choice`、`video_skill`、`source_sha256` 原样保留在制稿记录 JSON 中，补齐下表字段。两份文件分开保存。
+**跨境口播与字幕改编、分段故事板复刻。** 选择时同样登记 `analysis_video`。按[独立图与故事板制稿](../references/creative-routes.md)审图，使用 `creative_routes.py` 编译一份或多份待审包。每段单独送审，无视频或音轨附件。
+
+**ChatCut 和工作台收件。** 只运行选中的工具取得原稿与逐镜方案，保留实际工作记录。将选择命令返回的 `choice`、`video_skill`、`source_sha256` 原样保留在制稿记录 JSON 中，补齐下表字段。两份文件分开保存。
 
 | 制稿记录字段 | 取值 |
 | --- | --- |

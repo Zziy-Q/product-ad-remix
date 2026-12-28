@@ -48,7 +48,7 @@ class LocalReplica(unittest.TestCase):
 
     def test_selection_keeps_original_name_and_old_versions(self):
         skills = json.loads(subprocess.check_output(['python3','-B',str(Path(p.__file__).with_name('production.py')),'skills']))
-        self.assertEqual(set(skills),{'chatcut-ugc','workbench','local-replica'})
+        self.assertEqual(set(skills),{'chatcut-ugc','workbench','local-replica',proof.COPY,proof.BOARD})
         self.assertEqual(skills['local-replica']['label'],'本地-爆款复刻')
         self.assertEqual(skills['chatcut-ugc']['original_name'],'UGC Product Ad Recreation')
         self.assertEqual(skills['chatcut-ugc']['package_name'],'ugc-ad-video-recreation')

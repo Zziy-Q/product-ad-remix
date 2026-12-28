@@ -18,5 +18,21 @@
     "source": "商品换款 · 本地制稿 · references/local-replica.md",
     "recommend_when": "新旧款结构或操作不同，需要保留原声参考，又要避免模型看到旧商品。",
     "version": "v1.1"
+  },
+  "shop-video-remake": {
+    "label": "跨境口播与字幕改编",
+    "source": "https://github.com/alyunzhangu/gpt6.3-copyVideo",
+    "version": "f7086bfdaa499c95a49f4a6853cb2241373e0453",
+    "original_name": "跨境带货视频复刻",
+    "package_name": "shop-video-remake",
+    "recommend_when": "面向不同市场重写台词、核对报价和字幕，先审逐镜竖图。"
+  },
+  "seedance-storyboard-replication": {
+    "label": "分段故事板复刻",
+    "source": "https://github.com/alyunzhangu/superVideoGenarateFactory2.0",
+    "version": "30ad222612b66a846b6fcf9c4d0e4d6baa324e27",
+    "original_name": "Seedance Storyboard Replication",
+    "package_name": "seedance-storyboard-replication",
+    "recommend_when": "先审横版故事板，按剧情分段，着重核对跨镜头的人物、商品与动作衔接。"
   }
 }

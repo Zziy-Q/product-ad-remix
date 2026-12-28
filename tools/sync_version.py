@@ -13,6 +13,7 @@ SKILL = Path(".agents/skills/product-replacement")
 INTERFACE = Path("项目/接口/送审v1")
 SHARED = (INTERFACE / "review_proof.py", INTERFACE / "video_skills.json")
 LINKS = {SKILL / "scripts" / p.name: "../../../../" + str(p) for p in SHARED}
+VERSIONS = ("V1.0", "v1.1", "v1.2")
 
 
 def git(*args):
@@ -77,22 +78,22 @@ def sync(target, version, apply, backups):
             or target == ROOT or not backups.is_absolute() or backups.resolve() != backups
             or backups.is_relative_to(target)):
         raise ValueError("使用真实绝对目录，备份须在目标仓外")
-    old = snapshot("refs/tags/V1.0")
-    release = "refs/tags/v1.1"
-    if version == "HEAD" or subprocess.run(
-            ["git", "-C", str(ROOT), "show-ref", "--verify", "--quiet", release]).returncode:
-        if version != "HEAD" and git("branch", "--show-current").strip() != b"release/v1.1":
-            raise ValueError("请先建立 v1.1 标签或在开发时指定 HEAD")
-        release = "HEAD"
-    new = snapshot(release)
-    if new == old:
-        raise ValueError("发布版本尚无已提交差异")
-    print(f"目标版本 {version}，发布依据 {release}")
-    desired = old if version == "V1.0" else new
+    tags = git("tag", "--list", *VERSIONS).decode().splitlines()
+    refs = {name: "refs/tags/" + name for name in VERSIONS if name in tags}
+    if not set(VERSIONS[:-1]) <= refs.keys():
+        raise ValueError("缺少历史版本，请先取回 V1.0 和 v1.1 标签")
+    if version == "HEAD" or VERSIONS[-1] not in refs:
+        refs["HEAD"] = "HEAD"
+    if version not in refs:
+        raise ValueError(f"缺少 {version} 标签，开发时请明确指定 HEAD")
+    snapshots = {name: snapshot(ref) for name, ref in refs.items()}
+    desired = snapshots[version]
+    managed = set().union(*snapshots.values())
+    print(f"目标版本 {version}，发布依据 {refs[version]}")
     changes = {}
-    for name in sorted(old.keys() | new.keys()):
+    for name in sorted(managed):
         before = current(target / name)
-        if before not in (old.get(name), new.get(name)):
+        if not any(before == files.get(name) for files in snapshots.values()):
             raise ValueError(f"文件偏离已知版本，请先保留本地改动 {name}")
         after = desired.get(name)
         if before != after:
@@ -118,7 +119,7 @@ def sync(target, version, apply, backups):
         for name, (before, after) in changes.items():
             replace(target / name, before, after)
             done.append(name)
-        for name in old.keys() | new.keys():
+        for name in managed:
             if current(target / name) != desired.get(name):
                 raise ValueError(f"复核失败 {name}")
     except BaseException:
@@ -132,7 +133,7 @@ def sync(target, version, apply, backups):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=Path, required=True)
-    parser.add_argument("--version", choices=["V1.0", "v1.1", "HEAD"], required=True)
+    parser.add_argument("--version", choices=[*VERSIONS, "HEAD"], required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--backup-dir", type=Path)
     args = parser.parse_args()

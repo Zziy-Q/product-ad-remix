@@ -383,7 +383,7 @@ def read_object(path):
 def source_id(plan):
     choice = plan.get("choice")
     videos = plan.get("videos", [])
-    if isinstance(choice, dict) and proof.local(plan):
+    if isinstance(choice, dict) and (proof.local(plan) or proof.creative(plan)):
         if videos != [] or plan.get("mode", "reference") != "reference" or plan.get("rehearsal"):
             raise ValueError("本地制稿不发送视频，只支持参考生成和本次正式制稿记录")
         return ident(plan.get("analysis_video"))
@@ -422,7 +422,7 @@ def select_video(root, batch_id, ad_id, attempt_id, spec):
     record = Path(root) / "batches" / batch_id / "choices" / ad_id / (attempt_id + ".json")
     selection = video_selection(record, scope, plan.get("choice"))
     value = dict(selection, source_sha256=source["sha256"])
-    if proof.local(selection):
+    if proof.local(selection) or proof.creative(selection):
         if source["role"] != "ad":
             raise ValueError("本地制稿使用分析原片，指定返修请走带视频的路线")
         value["analysis_video"] = source_item
@@ -456,6 +456,8 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
     ident(ad_id)
     ident(attempt_id)
     spec = read_object(spec)
+    if isinstance(spec.get("choice"), dict) and proof.creative(spec):
+        raise ValueError("跨境改编和分段故事板请使用 creative_routes.py 生成分段待审包")
     rehearsal = spec.get("rehearsal", False)
     if not isinstance(rehearsal, bool):
         raise ValueError("rehearsal 必须为布尔值")
@@ -558,8 +560,6 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
         spec["storyboard"] = instructions
         if len({records[item]["sha256"] for item in image_ids}) != len(image_ids):
             raise ValueError("送审参考图重复")
-    srcs, groups, roles = {}, {}, {}
-    out = Path(out)
     manifest = {"schema": 1, "project": info["project"], "batch": info["batch"], "inputs": info["inputs"], **selection}
     if selection:
         spec["notes"] = (proof.heading(selection) + "\n\n" + spec.get("notes", "")).strip()
@@ -577,8 +577,17 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
         manifest.update(draft=draft, draft_binding=proof.binding(draft, expected_sources, spec["notes"], parts))
         if len(json.dumps(manifest, ensure_ascii=False, indent=2).encode()) >= 1000000:
             raise ValueError("提交清单含原稿超过画布上限，不能截断原稿送审")
+    return write_package(batch_dir, out, scope, manifest, spec)
+
+
+def write_package(batch_dir, out, scope, manifest, spec):
+    """共用待审收件格式，不上传、不提交。"""
+    out = Path(out)
+    allowed = proof.MEDIA
+    srcs, groups, roles = {}, {}, {}
+    records = {r["item_id"]: r for r in manifest["inputs"]}
     manifest_path = out / "manifest.json"
-    if record is not None:
+    if "draft" in manifest:
         if manifest_path.exists() and read_object(no_symlinks(manifest_path)) != manifest:
             raise ValueError("输出目录已用于其他送审版本")
     write_once(manifest_path, manifest)
@@ -598,8 +607,8 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
             srcs[group].append({"sha256": rec["sha256"], "role": rec["role"], "source": rec["source"]})
     plan = {k: v for k, v in spec.items() if k not in allowed and k != "analysis_video"}
     plan.update(groups)
-    plan.update({"project": info["project"]["canvas_project"],
-                 "version": batch_id + "-" + ad_id + "-" + attempt_id,
+    plan.update({"project": manifest["project"]["canvas_project"],
+                 "version": "-".join(scope[k] for k in ("batch_id", "ad_id", "attempt_id")),
                  "roles": roles,
                  "replacement": {**scope,
                                  "manifest_sha256": digest(manifest_path.read_bytes()),
