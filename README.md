@@ -1,10 +1,14 @@
-# 商品换款
+# Product Ad Remix · 电商商品换款与广告复刻
 
-把一套已验证的商品页和广告改成**同一款新商品**。先按实物核对商品图，再替换落地页图文。每条广告单独选制稿方式，最后在无限画布核对模型将收到的内容、生成参数和费用。
+把现有的商品页和视频广告改成新款。**Product Ad Remix** 是一套面向跨境电商的 Codex Skill 和 Python 工具。用同一组商品图核对落地页、UGC 口播和视频分镜，提前找出旧款零件、错误操作和不适用的卖点。
+
+> A Codex skill and Python toolkit for adapting product images, landing pages and UGC video ads to a new product. Review each shot, localize voiceover and subtitles, and check the exact inputs before video generation.
 
 [五种制稿方式](#第三步怎么选) · [安装和自测](#安装和自测) · [开始一次换款](#开始一次换款) · [业务流程图](#业务流程图) · [时序图](#时序图) · [版本和回退](#版本和回退)
 
-**v1.2** 保留 v1.1 的三个入口，新增「跨境口播与字幕改编」和「分段故事板复刻」。独立仓可以在本地整理素材、登记已完成的图、检查分镜、提取音频并导出待审包。生成新图需要图像工具。实际视频生成还需宿主工作区的无限画布和模型渠道，只有本人确认本次送审版本后才会提交。
+**第一次使用**　按[安装和自测](#安装和自测)查看五种方式，在 Codex 中输入 `$product-replacement` 发起换款。仓库名已更新，技能指令保持不变。
+
+**本地能做什么**　整理素材、登记已完成的图、检查分镜、提取音频、导出待审包。这些步骤可以离线测试。生成新图需要图像工具。提交视频生成还需要另行配置宿主画布和模型渠道，由本人核对本版输入、参数和费用后确认。
 
 ## 第三步怎么选
 
@@ -26,13 +30,13 @@
 
 ### 只在本地制稿
 
-使用有权读取这个私有仓库的 GitHub 账号。已在 macOS、Python 3.9.6 下验证。准备 Git、Python 3.9 或更高版本，以及带 `ffprobe` 的 FFmpeg。本地提取 MP3 需要 `libmp3lame`，合成测试另用 `libx264` 和 AAC。脚本使用 Python 标准库。建议保留 Git 标签和软链，方便回退。
+公开仓库可直接克隆。已在 macOS、Python 3.9.6 下验证。准备 Git、Python 3.9 或更高版本，以及带 `ffprobe` 的 FFmpeg。本地提取 MP3 需要 `libmp3lame`，合成测试另用 `libx264` 和 AAC。脚本使用 Python 标准库。建议保留 Git 标签和软链，方便回退。
 
 已安装 Homebrew 的 Mac 可用 `brew install git python ffmpeg` 补齐缺少的工具。然后在存放代码的目录执行以下命令。
 
 ```sh
-git clone https://github.com/Zziy-Q/product-replacement.git
-cd product-replacement
+git clone https://github.com/Zziy-Q/product-ad-remix.git
+cd product-ad-remix
 git fetch --tags
 S=.agents/skills/product-replacement/scripts
 python3 -B "$S/production.py" skills
@@ -187,9 +191,9 @@ sequenceDiagram
 
 | 版本 | 保留的能力 |
 | --- | --- |
-| [v1.2](https://github.com/Zziy-Q/product-replacement/tree/v1.2) | 五项制稿、图片与脚本核对、分段送审 |
-| [v1.1](https://github.com/Zziy-Q/product-replacement/tree/v1.1) | 增加本地-爆款复刻，保留第二轮的图像加独立音频方法 |
-| [V1.0](https://github.com/Zziy-Q/product-replacement/tree/V1.0) | 初始两项，UGC Product Ad Recreation 和爆款复刻工作台 |
+| [v1.2](https://github.com/Zziy-Q/product-ad-remix/tree/v1.2) | 五项制稿、图片与脚本核对、分段送审 |
+| [v1.1](https://github.com/Zziy-Q/product-ad-remix/tree/v1.1) | 增加本地-爆款复刻，用商品图和独立原声音轨制稿 |
+| [V1.0](https://github.com/Zziy-Q/product-ad-remix/tree/V1.0) | 初始两项，UGC Product Ad Recreation 和爆款复刻工作台 |
 
 [版本更新与回退步骤](.agents/skills/product-replacement/版本记录.md) · [技能原文](.agents/skills/product-replacement/SKILL.md) · [命令与字段](.agents/skills/product-replacement/scripts/README.md) · [项目词典](.agents/skills/product-replacement/项目词典.md)
 
