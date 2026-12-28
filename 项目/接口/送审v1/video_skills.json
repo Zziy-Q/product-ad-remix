@@ -1,0 +1,14 @@
+{
+  "chatcut-ugc": {
+    "label": "UGC 广告复刻（ChatCut）",
+    "source": "ChatCut 预置技能 UGC Product Ad Recreation",
+    "recommend_when": "需要保留口播节奏、卖点顺序和使用演示，按新商品改编脚本。",
+    "version": "未标版本，预置技能 ID ae9a1889-b53c-4a83-98de-408554348a47"
+  },
+  "workbench": {
+    "label": "爆款复刻工作台（GitHub · alyunzhangu）",
+    "source": "https://github.com/alyunzhangu/viral-replica-workbench",
+    "recommend_when": "需要对照新旧分镜，逐格核对商品状态、人物接触动作或场景。",
+    "version": "a4e6a37a5d0d5f9c1ee4263a0a79f812c29c501b"
+  }
+}
