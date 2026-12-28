@@ -54,6 +54,8 @@ def intake(root, batch, ad, source_id, draft, original):
         raise ValueError("正式制稿需同时提供制稿记录和所选工具原稿")
     data = p.read_object(p.no_symlinks(draft))
     expected = {"choice", "video_skill", "run_id", "original_sha256", "source_sha256", "prompt", "shots", *proof.MEDIA}
+    if isinstance(data.get("choice"), dict) and proof.local(data):
+        expected.update(("analysis_video", "audio_sha256"))
     if set(data) != expected or not isinstance(data["choice"], dict):
         raise ValueError("制稿记录字段不完整或多余")
     attempt = p.ident(data["choice"].get("attempt_id"))
@@ -66,15 +68,22 @@ def intake(root, batch, ad, source_id, draft, original):
         if not isinstance(data[group], list):
             raise ValueError("素材编号需按上传顺序列出")
         ids.extend(data[group])
-    if not data["videos"] or data["videos"][0] != source_id:
+    if p.source_id(data) != source_id:
         raise ValueError("制稿原片与广告不符")
+    if proof.local(data):
+        ids.append(source_id)
     info = p.verify_inputs(root, batch, ids, ad)
     scope = dict(project_id=info["project"]["project_id"], batch_id=batch, ad_id=ad, attempt_id=attempt)
     selection = p.video_selection(record, scope, data["choice"])
-    if p.read_object(p.no_symlinks(record)) != dict(selection, source_sha256=data["source_sha256"]):
+    expected_record = dict(selection, source_sha256=data["source_sha256"])
+    if proof.local(data):
+        expected_record["analysis_video"] = source_id
+    if p.read_object(p.no_symlinks(record)) != expected_record:
         raise ValueError("制稿源视频与选择记录不符")
     data["original"] = p.no_symlinks(original).read_bytes().decode("utf-8")
     inputs = {item["item_id"]: item for item in info["inputs"]}
+    if inputs[source_id]["sha256"] != data["source_sha256"]:
+        raise ValueError("登记素材与本次原片不符")
     proof.check_draft(data, selection, {g:[inputs[i] for i in data[g]] for g in proof.MEDIA})
     return data
 
@@ -106,6 +115,8 @@ def run(root, batch, ad, source_id, task_id, notes=None, draft=None, original=No
               "storyboard": lines, "clock_sha256": p.digest(clock.read_bytes()), "shots": shots}
     if receipt:
         model_shots(info, shots, receipt["images"])
+        if proof.local(receipt):
+            proof.local_board(json.loads(receipt["original"]), info["cut_candidates"])
         result["draft"] = receipt
         link = p.draft_link(task_id, receipt)
         dest = folder / "drafts" / ad / (receipt["choice"]["attempt_id"] + ".json")

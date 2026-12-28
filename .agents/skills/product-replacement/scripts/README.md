@@ -13,9 +13,9 @@ python3 -B production.py verify 项目目录 batch1
 
 ## 记录本次技能选择
 
-执行[第三步的选择规则](../SKILL.md#3-视频分析技能选择)。用户明确选择后，助手把选择写入本次计划的 `choice` 对象。使用 `project.json` 中的 `project_id` 和本次导出的 `batch_id`、`ad_id`、`attempt_id`。将 `workflow` 设为 `chatcut-ugc`（UGC 广告复刻）或 `workbench`（爆款复刻工作台），将 `confirmed` 设为布尔值 `true`。不得根据推荐或上一单自行填写。
+执行[第三步的选择规则](../SKILL.md#3-视频分析技能选择)。用户明确选择后，助手把选择写入本次计划的 `choice` 对象。使用 `project.json` 中的 `project_id` 和本次导出的 `batch_id`、`ad_id`、`attempt_id`。运行 `python3 -B production.py skills` 查看原名和来源。将 `workflow` 设为 `chatcut-ugc`（UGC Product Ad Recreation）、`workbench`（爆款复刻工作台）或 `local-replica`（本地-爆款复刻），将 `confirmed` 设为布尔值 `true`。不得根据推荐或上一单自行填写。
 
-**正式制作。** 先核对用户答复，程序不能代读聊天或证明外部工具确实运行。选择计划至少有 `choice` 和 `videos` 两项，编辑源视频排第一。使用下列命令时，商品图及页面已准备完毕，示例广告为 A，尝试号为 01。正式计划省略 `rehearsal` 或设为布尔值 `false`。
+**正式制作。** 先核对用户答复，程序不能代读聊天或证明外部工具确实运行。选择计划包含 `choice`。ChatCut 和工作台路线在 `videos` 中把编辑源视频排第一。本地路线只填写 `analysis_video` 原片编号，并按[本地完整流程](../references/local-replica.md)制稿。使用下列命令时，商品图及页面已准备完毕，示例广告为 A，尝试号为 01。正式计划省略 `rehearsal` 或设为布尔值 `false`。
 
 ```sh
 python3 -B production.py select 项目目录 batch1 --ad-id A --attempt-id 01 --spec 选择计划.json
@@ -23,7 +23,9 @@ python3 -B production.py select 项目目录 batch1 --ad-id A --attempt-id 01 --
 
 程序从[技能清单](video_skills.json)保存来源及版本依据。选择记录在批次内的 `choices/A/01.json`。按同一次尝试恢复时使用原记录。换技能、新生成或重试须重新选择，使用新尝试号和新分镜任务编号。
 
-**收件。** 只运行选中的工具取得原稿与逐镜方案，保留实际工作记录。将选择命令返回的 `choice`、`video_skill`、`source_sha256` 原样保留在制稿记录 JSON 中，补齐下表字段。两份文件分开保存。
+**本地路线。** `local_replica.py` 自动做后续收件和导出，保留本批 `local-replica/广告/尝试` 目录中的原稿、制稿记录与计划。分析原片只用于核对，不进入请求附件。
+
+**其他路线收件。** 只运行选中的工具取得原稿与逐镜方案，保留实际工作记录。将选择命令返回的 `choice`、`video_skill`、`source_sha256` 原样保留在制稿记录 JSON 中，补齐下表字段。两份文件分开保存。
 
 | 制稿记录字段 | 取值 |
 | --- | --- |
@@ -66,7 +68,7 @@ python3 -B production.py export 项目目录 batch1 --ad-id A --attempt-id 01 --
 
 ## 记录生产任务和产物
 
-每个视角、原站图片位置和广告分镜各建一条任务。先登记所需原始资料，再建任务。页面换款任务关联对应原站图和产品参考图任务。分镜任务关联当前广告的编辑源视频。
+每个视角、原站图片位置和广告分镜各建一条任务。先登记所需原始资料，再建任务。页面换款任务关联对应原站图和产品参考图任务。分镜任务关联当前广告的分析原片或编辑源视频。
 
 ```sh
 python3 -B production.py task 项目目录 batch1 view1 --kind product_view --depends input:product --description 正面参考图

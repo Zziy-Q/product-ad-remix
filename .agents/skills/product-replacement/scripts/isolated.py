@@ -14,7 +14,7 @@ def literal(path):
 def run(root, batch, tool, args):
     if sys.platform != "darwin" or not Path("/usr/bin/sandbox-exec").is_file():
         raise ValueError("本机缺少 macOS 沙箱，无法执行隔离复测")
-    if tool not in ("timeline", "workflow", "production"):
+    if tool not in ("timeline", "workflow", "production", "local_replica"):
         raise ValueError("未登记的复测工具")
     root = Path(root).resolve()
     folder = root / "batches" / p.ident(batch)
@@ -24,7 +24,7 @@ def run(root, batch, tool, args):
         raise ValueError("仅限独立复测批次")
     scripts = Path(__file__).resolve().parent
     reads = [f'(subpath {literal(folder)})', f'(literal {literal(scripts)})']
-    files = [root / "project.json", *(scripts / (n + ".py") for n in ("production", "timeline", "workflow", "review_proof"))]
+    files = [root / "project.json", *(scripts / (n + ".py") for n in ("production", "timeline", "workflow", "review_proof", "local_replica"))]
     files.extend([p.proof.CATALOG.parent, Path(p.proof.__file__).resolve()])
     if tool == "production" and args and args[0] in ("export", "select"):
         files.append(p.VIDEO_SKILLS.resolve())

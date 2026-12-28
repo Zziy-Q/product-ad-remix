@@ -40,6 +40,8 @@ def filled(value):
 
 def snapshot(entry, catalog=False):
     fields = ("label", "source", "version")
+    if isinstance(entry, dict) and ("original_name" in entry or "package_name" in entry):
+        fields += ("original_name", "package_name")
     required = fields + ("recommend_when",) if catalog else fields
     require(isinstance(entry, dict) and all(filled(entry.get(k)) for k in required), "视频分析技能资料不完整")
     return {k: entry[k] for k in fields}
@@ -55,10 +57,75 @@ def chosen(scope, choice):
     return method
 
 
+def display_name(skill):
+    return (skill["original_name"] + " · " if "original_name" in skill else "") + skill["label"]
+
+
 def heading(selection):
     choice = selection["choice"]
-    return (f"广告 {choice['ad_id']} · 尝试 {choice['attempt_id']} · {selection['video_skill']['label']}\n"
+    return (f"广告 {choice['ad_id']} · 尝试 {choice['attempt_id']} · {display_name(selection['video_skill'])}\n"
             "仅确认视频分析技能，生成须另行确认。")
+
+
+LOCAL = "local-replica"
+
+
+def local(selection):
+    return selection.get("choice", {}).get("workflow") == LOCAL
+
+
+def local_views(original):
+    labels = original["labels"]
+    images = original["images"]
+    require(isinstance(labels, dict) and isinstance(images, list) and 1 <= len(images) <= 10
+            and all(filled(x) for x in images) and len(set(images)) == len(images)
+            and set(images) == set(labels), "本地稿的视角与图片清单必须一一对应")
+    require(all(isinstance(tags, list) and tags and all(filled(x) for x in tags)
+                for tags in labels.values()), "图片缺少已核对的视角或结构标签")
+    return [{"id": ref, "description": "、".join(labels[ref])} for ref in images]
+
+
+def local_board(original, cuts):
+    require(isinstance(original, dict) and set(original) - {"ignored_cuts"} ==
+            {"images", "labels", "prompt", "shots"}, "本地原稿字段不符")
+    views = local_views(original)
+    shots = original["shots"]
+    require(isinstance(shots, list) and shots and all(isinstance(s, dict) for s in shots),
+            "缺少本地分镜")
+    ignored = original.get("ignored_cuts", {})
+    missing = set(cuts) - {s.get("end_frame") for s in shots}
+    require(isinstance(ignored, dict) and set(ignored) == {str(n) for n in missing}
+            and all(filled(x) for x in ignored.values()), "未核对的候选切点需补镜或逐项写明理由")
+    previous = None
+    seen = set()
+    for i, shot in enumerate(shots, 1):
+        refs = [x.strip() for x in shot["素材"].split(",")]
+        if refs == ["无"] and shot["替换"] == "无":
+            continue
+        title = f"第{i}镜"
+        require(len(set(refs)) == len(refs) and set(refs) <= set(original["images"]),
+                title + "引用了重复或未知的商品图")
+        require(type(shot.get("连续")) is bool and filled(shot.get("开始")) and filled(shot.get("结束")),
+                title + "缺少起止状态或衔接判断")
+        if previous is not None and shot["连续"]:
+            require(shot["开始"] == previous, title + "与前一镜的商品状态不连续")
+        previous = shot["结束"]
+        needs = shot.get("needs")
+        require(isinstance(needs, list) and needs, title + "缺少所需视角和结构")
+        for tags in needs:
+            require(isinstance(tags, list) and tags and all(filled(x) for x in tags)
+                    and any(set(tags) <= set(original["labels"][ref]) for ref in refs),
+                    title + "所需特征缺少同一张引用图的依据")
+        for key in ("开始", "结束"):
+            state = shot.get(key + "结构", shot[key])
+            require(any(state in tags for tags in needs), title + "缺少" + key + "结构的图片依据")
+        seen.update(refs)
+    require(seen == set(original["images"]), "送审清单有未使用的图片")
+    text = [original["prompt"], *(s["逐镜提示词"] for s in shots),
+            *(view["description"] for view in views)]
+    require(all(filled(t) and not re.search(r"(?:视频|@video)\s*\d", t, re.I) for t in text),
+            "本地制稿不传视频，模型提示词不得引用视频附件")
+    return views
 
 
 def check_draft(draft, selection, sources):
@@ -74,8 +141,17 @@ def check_draft(draft, selection, sources):
     require(isinstance(draft.get("shots"), list) and draft["shots"]
             and all(isinstance(item, dict) and filled(item.get("逐镜提示词")) for item in draft["shots"]),
             "制稿记录缺少逐镜提示词")
-    require(sources["videos"] and sources["images"] and
-            draft.get("source_sha256") == sources["videos"][0]["sha256"], "制稿记录与编辑源视频不符")
+    if local(selection):
+        require(sources["videos"] == [] and sources["images"] and len(sources["audios"]) == 1
+                and filled(draft.get("analysis_video")) and filled(draft.get("source_sha256"))
+                and draft.get("audio_sha256") == sources["audios"][0]["sha256"],
+                "本地制稿只传商品图和分析原片的独立音频")
+        raw = json.loads(draft["original"], object_pairs_hook=distinct)
+        require(isinstance(raw, dict) and all(raw.get(k) == draft[k] for k in ("images", "prompt", "shots")),
+                "本地原稿与分镜、提示词或图片顺序不符")
+    else:
+        require(sources["videos"] and sources["images"] and
+                draft.get("source_sha256") == sources["videos"][0]["sha256"], "制稿记录与编辑源视频不符")
     for group in MEDIA:
         ids = draft.get(group)
         require(isinstance(ids, list) and len(ids) == len(sources[group])
@@ -159,6 +235,17 @@ def stored_draft(manifest, replacement, notes, parts, mode):
             require(all(inputs[item][k] == src[k] for k in ("role", "sha256", "source")),
                     "制稿记录中的素材与实际送审顺序不符")
     timing = manifest["timing"]
+    if local(manifest):
+        source = inputs[draft["analysis_video"]]
+        ad = manifest["choice"]["ad_id"]
+        require(mode == "reference" and source["role"] == "ad" and source["ad_id"] == ad
+                and source["sha256"] == draft["source_sha256"]
+                and inputs[draft["audios"][0]]["ad_id"] == ad
+                and sources["audios"][0]["role"] == "audio"
+                and all(s["role"] == "reference_image" for s in sources["images"]),
+                "分析原片、音轨、素材用途或模式不符")
+        raw = json.loads(draft["original"])
+        require(manifest["views"] == local_board(raw, timing["cut_candidates"]), "本地图片说明不符")
     clock = {"frames": timing["frames"], "timestamps": {int(n): t for n, t in timing["timestamps"].items()}}
     require(notes == heading(manifest) + "\n\n" + "\n\n".join(build_shots(clock, draft["shots"])),
             "原片分镜与核对说明不符")
@@ -180,6 +267,8 @@ def check_catalog(manifest):
         raise ValueError("视频分析技能目录不可读") from exc
     require(isinstance(catalog, dict) and method in catalog, "未登记的视频分析技能")
     skill = snapshot(catalog[method], catalog=True)
+    if method == "chatcut-ugc" and "original_name" not in manifest.get("video_skill", {}):
+        skill = {k: skill[k] for k in ("label", "source", "version")}
     require(manifest.get("video_skill") == skill, "技能、来源或版本不匹配，请重新核对")
 
 

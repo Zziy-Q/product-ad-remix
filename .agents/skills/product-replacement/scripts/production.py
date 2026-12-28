@@ -100,13 +100,19 @@ def create_batch(root, batch_id, kind):
     return value
 
 
-def import_file(root, batch_id, item_id, role, source, ad_id=None):
+def import_file(root, batch_id, item_id, role, source, ad_id=None, *, derived_from=None):
     root = Path(root)
     ident(batch_id)
     ident(item_id)
     batch_dir = root / "batches" / batch_id
     batch = read_json(batch_dir / "batch.json")
-    if role not in ROLES or (batch["kind"] == "retest" and role not in ORIGINAL | {"reference_image"}):
+    if derived_from is not None:
+        original = verified_record(batch_dir, derived_from, ad_id)
+        if (role != "audio" or original["role"] != "ad" or original["ad_id"] != ad_id
+                or Path(source).absolute() != (batch_dir / "outputs" / (item_id + ".mp3")).absolute()):
+            raise ValueError("本地音轨必须从本广告原片提取")
+    if role not in ROLES or (batch["kind"] == "retest" and role not in ORIGINAL | {"reference_image"}
+                             and derived_from is None):
         raise ValueError("此批次不允许该素材用途")
     if role == "revision_video" and batch["kind"] != "revision":
         raise ValueError("仅指定返修可使用用户指定的旧版视频")
@@ -131,6 +137,8 @@ def import_file(root, batch_id, item_id, role, source, ad_id=None):
     value = {"item_id": item_id, "role": role, "ad_id": ad_id,
              "source": str(path), "sha256": checksum,
              "path": str(target.relative_to(batch_dir))}
+    if derived_from is not None:
+        value.update(derived_from=derived_from, source_sha256=original["sha256"])
     if record.exists():
         if read_json(record) != value or not target.is_file() or digest(target.read_bytes()) != checksum:
             raise ValueError("编号已绑定其他素材或素材已变更")
@@ -177,7 +185,14 @@ def verify_inputs(root, batch_id, item_ids, ad_id=None):
     records = []
     for item_id in item_ids:
         value = verified_record(batch_dir, item_id, ad_id)
-        if batch["kind"] == "retest" and value["role"] not in ORIGINAL | {"reference_image"}:
+        if value["role"] == "audio" and "derived_from" in value:
+            src = verified_record(batch_dir, value["derived_from"], ad_id)
+            if (src["role"] != "ad" or src["ad_id"] != value["ad_id"]
+                    or src["sha256"] != value["source_sha256"]
+                    or no_symlinks(value["source"]) != (batch_dir / "outputs" / (item_id + ".mp3")).absolute()
+                    or digest(Path(value["source"]).read_bytes()) != value["sha256"]):
+                raise ValueError("本地提取音频与原片不符")
+        elif batch["kind"] == "retest" and value["role"] not in ORIGINAL | {"reference_image"}:
             raise ValueError("复测批次包含不允许的素材")
         if batch["kind"] == "retest" and value["role"] == "reference_image":
             origin = no_symlinks(value["source"])
@@ -320,9 +335,9 @@ def complete_task(root, batch_id, task_id, source):
     return task_status(root, batch_id, task_id)
 
 
-def export_tasks(root, batch_id, ad_id, spec, records, config, task_id=None):
+def export_tasks(root, batch_id, ad_id, spec, records, config, src_id, task_id=None):
     folder = Path(root) / "batches" / batch_id
-    source = "input:" + spec["videos"][0]
+    source = "input:" + src_id
     views = {records[item]["source"]: item for item in spec["images"]}
     shots, matched = [], set()
     for name, task in metadata(folder / "tasks"):
@@ -365,6 +380,18 @@ def read_object(path):
     return value
 
 
+def source_id(plan):
+    choice = plan.get("choice")
+    videos = plan.get("videos", [])
+    if isinstance(choice, dict) and proof.local(plan):
+        if videos != [] or plan.get("mode", "reference") != "reference" or plan.get("rehearsal"):
+            raise ValueError("本地制稿不发送视频，只支持参考生成和本次正式制稿记录")
+        return ident(plan.get("analysis_video"))
+    if "analysis_video" in plan or not isinstance(videos, list) or not videos:
+        raise ValueError("须指定本广告的编辑源视频")
+    return ident(videos[0])
+
+
 def video_selection(record, scope, choice):
     method = proof.chosen(scope, choice)
     if record is not None and record.exists():
@@ -376,7 +403,7 @@ def video_selection(record, scope, choice):
         catalog = read_object(no_symlinks(VIDEO_SKILLS))
         skills = {ident(key): proof.snapshot(value, catalog=True) for key, value in catalog.items()}
         if method not in skills:
-            raise ValueError("请选择已登记的视频分析技能。" + "、".join(s["label"] for s in skills.values()))
+            raise ValueError("请选择已登记的视频分析技能。" + "、".join(proof.display_name(s) for s in skills.values()))
         skill = skills[method]
     return {"choice": dict(scope, workflow=method, confirmed=True), "video_skill": skill}
 
@@ -385,10 +412,8 @@ def select_video(root, batch_id, ad_id, attempt_id, spec):
     plan = read_object(spec)
     if plan.get("rehearsal", False) is not False:
         raise ValueError("演练不登记正式技能选择")
-    videos = plan.get("videos")
-    if not isinstance(videos, list) or not videos:
-        raise ValueError("先指定本广告的编辑源视频")
-    info = verify_inputs(root, batch_id, [videos[0]], ident(ad_id))
+    source_item = source_id(plan)
+    info = verify_inputs(root, batch_id, [source_item], ident(ad_id))
     source = info["inputs"][0]
     if source["ad_id"] != ad_id or source["role"] not in {"ad", "revision_video"}:
         raise ValueError("编辑源视频与广告不一致")
@@ -397,6 +422,10 @@ def select_video(root, batch_id, ad_id, attempt_id, spec):
     record = Path(root) / "batches" / batch_id / "choices" / ad_id / (attempt_id + ".json")
     selection = video_selection(record, scope, plan.get("choice"))
     value = dict(selection, source_sha256=source["sha256"])
+    if proof.local(selection):
+        if source["role"] != "ad":
+            raise ValueError("本地制稿使用分析原片，指定返修请走带视频的路线")
+        value["analysis_video"] = source_item
     write_once(record, value)
     return value
 
@@ -430,17 +459,19 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
     rehearsal = spec.get("rehearsal", False)
     if not isinstance(rehearsal, bool):
         raise ValueError("rehearsal 必须为布尔值")
-    expected = {"model", "ratio", "resolution", "seconds", "prompt", "storyboard", "mode", "max_cny", "max_usd", "title", "rehearsal", "images", "videos", "audios", "choice"}
+    expected = {"model", "ratio", "resolution", "seconds", "prompt", "storyboard", "mode", "max_cny", "max_usd", "title", "rehearsal", "images", "videos", "audios", "choice", "analysis_video"}
     if set(spec) - expected:
         raise ValueError("计划含未知字段")
     allowed = {"videos": {"ad", "revision_video", "motion_reference"}, "images": {"reference_image"}, "audios": {"audio"}}
-    selected = []
+    src_id = source_id(spec)
+    local = "analysis_video" in spec
+    selected = [src_id] if local else []
     for group in allowed:
         ids = spec.get(group, [])
         if not isinstance(ids, list) or any(not isinstance(i, str) for i in ids) or len(ids) != len(set(ids)):
             raise ValueError(group + " 需要不重复的素材编号")
         selected.extend(ids)
-    if not spec.get("videos") or not spec.get("images"):
+    if not spec.get("images"):
         raise ValueError("换款送审需编辑源视频和产品参考图")
     info = verify_inputs(root, batch_id, selected, ad_id)
     batch_dir = Path(root) / "batches" / batch_id
@@ -454,9 +485,9 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
     for group, roles in allowed.items():
         if any(records[item]["role"] not in roles for item in spec.get(group, [])):
             raise ValueError("素材用途不匹配")
-    videos = spec["videos"]
+    videos = spec.get("videos", [])
     source_role = "revision_video" if info["batch"]["kind"] == "revision" else "ad"
-    if records[videos[0]]["role"] != source_role or any(records[i]["role"] != "motion_reference" for i in videos[1:]):
+    if records[src_id]["role"] != source_role or any(records[i]["role"] != "motion_reference" for i in videos[1:]):
         raise ValueError("须先列本广告编辑源视频，之后只能列动作参考视频")
     workflow = batch_dir / "workflow.json"
     milestone = batch_dir / "workflow-complete.json"
@@ -474,11 +505,16 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
         if not record.is_file() or config is None:
             raise ValueError("本次技能选择尚未登记或分镜缺少生产计划")
         task_id, draft = registered_draft(batch_dir, ad_id, attempt_id, selection)
-        if read_object(no_symlinks(record)) != dict(selection, source_sha256=records[videos[0]]["sha256"]):
-            raise ValueError("选择时的编辑源视频不符")
+        chosen = dict(selection, source_sha256=records[src_id]["sha256"])
+        if local:
+            chosen["analysis_video"] = src_id
+            if draft.get("analysis_video") != src_id or source_role != "ad":
+                raise ValueError("分析原片与制稿记录不符")
+        if read_object(no_symlinks(record)) != chosen:
+            raise ValueError("选择时的原片不符")
         if any(spec.get(group, []) != draft[group] for group in allowed) or spec.get("prompt") != draft["prompt"]:
             raise ValueError("素材顺序或提示词偏离本次原稿，请重新制稿")
-    shots = export_tasks(root, batch_id, ad_id, spec, records, config, task_id)
+    shots = export_tasks(root, batch_id, ad_id, spec, records, config, src_id, task_id)
     if config is not None:
         required = [item["id"] for item in config["views"] + config["pages"]]
         if milestone.exists():
@@ -502,7 +538,7 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
         spec["notes"] = "\n\n".join(shots_text)
         if spec.get("seconds", 0) < info_clock["seconds"]:
             raise ValueError("模型时长短于完整原片")
-        if records[videos[0]]["sha256"] != timeline["source"]:
+        if records[src_id]["sha256"] != timeline["source"]:
             raise ValueError("编辑源视频与分镜不一致")
         image_ids = spec["images"]
         if not set(image_ids).issubset({v["id"] for v in config["views"]}):
@@ -510,7 +546,12 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
         edit = spec.get("mode") == "edit"
         if edit and (len(spec["videos"]) != 1 or spec.get("audios") or spec["seconds"] != info_clock["seconds"]):
             raise ValueError("当前视频编辑仅用一条源视频及片内音轨，时长须与原片向上取整一致")
-        spec["prompt"] = proof.model_prompt(spec.get("prompt"), config["views"], image_ids, edit)
+        views = [v for v in config["views"] if v["id"] in image_ids]
+        if local:
+            from local_replica import verify_audio
+            views = proof.local_board(json.loads(draft["original"]), info_clock["cut_candidates"])
+            verify_audio(batch_dir, records[src_id], records[draft["audios"][0]], spec["seconds"])
+        spec["prompt"] = proof.model_prompt(spec.get("prompt"), views, image_ids, edit)
         instructions = proof.model_shots(info_clock, timeline["shots"], image_ids, edit)
         if spec.get("storyboard") and spec["storyboard"] != instructions:
             raise ValueError("提示词与已登记分镜不一致")
@@ -530,8 +571,9 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
         boundaries = [0] + [row["end_frame"] for row in draft["shots"]]
         manifest["timing"] = {"frames": info_clock["frames"],
                               "timestamps": {str(n): info_clock["timestamps"][n] for n in boundaries}}
-        manifest["views"] = [{"id": v["id"], "description": v["description"]} for v in config["views"]
-                             if v["id"] in image_ids]
+        manifest["views"] = [{"id": v["id"], "description": v["description"]} for v in views]
+        if local:
+            manifest["timing"]["cut_candidates"] = info_clock["cut_candidates"]
         manifest.update(draft=draft, draft_binding=proof.binding(draft, expected_sources, spec["notes"], parts))
         if len(json.dumps(manifest, ensure_ascii=False, indent=2).encode()) >= 1000000:
             raise ValueError("提交清单含原稿超过画布上限，不能截断原稿送审")
@@ -554,7 +596,7 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
             groups[group].append(dest.name)
             roles[group].append(rec["role"])
             srcs[group].append({"sha256": rec["sha256"], "role": rec["role"], "source": rec["source"]})
-    plan = {k: v for k, v in spec.items() if k not in allowed}
+    plan = {k: v for k, v in spec.items() if k not in allowed and k != "analysis_video"}
     plan.update(groups)
     plan.update({"project": info["project"]["canvas_project"],
                  "version": batch_id + "-" + ad_id + "-" + attempt_id,
@@ -571,6 +613,7 @@ def export(root, batch_id, ad_id, attempt_id, out, spec):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("skills", help="查看第三步可选技能及原始来源")
     p = sub.add_parser("init")
     p.add_argument("root"); p.add_argument("--name", required=True); p.add_argument("--variant", required=True)
     p = sub.add_parser("batch")
@@ -596,7 +639,9 @@ def main():
     p.add_argument("root"); p.add_argument("batch_id"); p.add_argument("task_id"); p.add_argument("--source", required=True)
     args = parser.parse_args()
     try:
-        if args.command == "init":
+        if args.command == "skills":
+            result = read_object(no_symlinks(VIDEO_SKILLS))
+        elif args.command == "init":
             result = create_project(args.root, args.name, args.variant)
         elif args.command == "batch":
             result = create_batch(args.root, args.batch_id, args.kind)
